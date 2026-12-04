@@ -1,5 +1,5 @@
 -- name: BLJ Freeze & Launch
--- description: Freezes Mario's X/Z position so you can jump in place, store BLJ speed, and launch opposite the stick!\n\nDefault Toggle: L (Changeable to X or Y in Mod Settings).\n\nCredits: Created with coding help from Gemini. /n/n The idea came from hamza.
+-- description: Freezes Mario's X/Z position so you can jump in place, store BLJ speed, and launch opposite the stick!\n\nDefault Toggle: L (Changeable to X or Y in Mod Settings).\n\nCredits: Created with coding help from Gemini. \n\n The idea came from hamza.
 -- category: utility
 
 local frozen = false
