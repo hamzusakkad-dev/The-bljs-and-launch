@@ -1,5 +1,5 @@
 -- name: BLJ Freeze & Launch
--- description: Freezes Mario's X/Z position so you can jump in place, store BLJ speed, and launch opposite the stick!\n\nDefault Toggle: L (Changeable to X or Y in Mod Settings).\nPress D-Pad Down to clear banked speed.\n\nCredits: Created with coding help from Gemini.\n\nThe idea came from hamza.
+-- description: Freezes Mario's X/Z position to jump in place, store BLJ speed, and save yourself from falls!\n\nDefault Toggle: L (Changeable in Mod Settings).\nPress D-Pad Down to clear banked speed.\n\nCredits: Created with coding help from Gemini.\n\nThe idea came from hamza.
 -- category: utility
 
 local frozen = false
@@ -14,15 +14,16 @@ local buttonOptions = {
     { name = "X Button",  btn = X_BUTTON },
     { name = "Y Button",  btn = Y_BUTTON }
 }
-local selectedBtnIndex = 1 -- 1 = L Trigger (Default), 2 = X Button, 3 = Y Button
+local selectedBtnIndex = 1
 local speedGain = 35
 local autoBLJ = false
 local launchPop = 30
-local keepSpeed = false
+local keepSpeed = true -- Default to keeping speed bank for cliff-saves!
 local hyperMode = false
 local enableSounds = true
 local particleTheme = 1 -- 1 = Fire/Sparkles, 2 = Notes, 3 = Bubbles/Snow, 4 = Off
 local launchSpin = false
+local hoverSave = true -- Allows mid-air freeze to save you from falls
 
 local themeNames = {
     "Fire & Sparkles",
@@ -70,12 +71,17 @@ local function on_spin_changed(index, value)
     launchSpin = value
 end
 
+local function on_hover_save_changed(index, value)
+    hoverSave = value
+end
+
 -- Register Mod Menu Options
 hook_mod_menu_slider("Toggle Button (1=L, 2=X, 3=Y)", selectedBtnIndex, 1, 3, on_button_changed)
 hook_mod_menu_slider("BLJ Speed Per Jump", speedGain, 10, 150, on_speed_gain_changed)
 hook_mod_menu_checkbox("Auto-BLJ (Hold A)", autoBLJ, on_auto_blj_changed)
 hook_mod_menu_slider("Launch Upward Pop", launchPop, 0, 100, on_launch_pop_changed)
-hook_mod_menu_checkbox("Keep Speed Bank (D-Down Resets)", keepSpeed, on_keep_speed_changed)
+hook_mod_menu_checkbox("Keep Speed Bank", keepSpeed, on_keep_speed_changed)
+hook_mod_menu_checkbox("Cliff Saver / Mid-Air Freeze", hoverSave, on_hover_save_changed)
 hook_mod_menu_checkbox("Hyper-Speed Mode (5x)", hyperMode, on_hyper_mode_changed)
 hook_mod_menu_checkbox("Sound Effects", enableSounds, on_sounds_changed)
 hook_mod_menu_slider("Particle Theme (1-4)", particleTheme, 1, 4, on_theme_changed)
@@ -122,49 +128,52 @@ local function mario_update(m)
 
     -- Toggle Freeze / Launch
     if (m.controller.buttonPressed & activeToggle) ~= 0 then
-        frozen = not frozen
-        if frozen then
-            freezeX = m.pos.x
-            freezeZ = m.pos.z
-            launching = false
+        -- If Cliff Saver is enabled, allow freezing even while airborne
+        if hoverSave or (m.action & ACT_FLAG_STATIONARY) ~= 0 or m.pos.y <= m.floorHeight + 5.0 then
+            frozen = not frozen
+            if frozen then
+                freezeX = m.pos.x
+                freezeZ = m.pos.z
+                launching = false
 
-            if not keepSpeed then
-                storedSpeed = 0
-            end
-
-            if enableSounds then
-                play_sound(SOUND_MENU_CLICK_FILE_SELECT, m.marioObj.header.gfx.cameraToObject)
-            end
-
-            if storedSpeed < 0 then
-                hud_print("Frozen (Banked Speed: " .. math.floor(storedSpeed) .. ")")
-            else
-                hud_print("Frozen (" .. buttonOptions[selectedBtnIndex].name .. "): Jump (Z+A) to charge!")
-            end
-        else
-            -- Aim opposite the stick right before launching
-            local rawX = m.controller.stickX
-            local rawY = m.controller.stickY
-            if math.abs(rawX) > 0.1 or math.abs(rawY) > 0.1 then
-                local stickAngle = atan2(rawY, rawX)
-                m.faceAngle.y = m.area.camera.yaw + stickAngle
-            end
-
-            if storedSpeed < 0 then
-                set_mario_action(m, ACT_LONG_JUMP, 0)
-                m.forwardVel = storedSpeed
-                m.vel.y = launchPop
-                launching = true
-
-                apply_particles(m, true)
-
-                if enableSounds then
-                    play_sound(SOUND_GENERAL_CANNON_UP, m.marioObj.header.gfx.cameraToObject)
+                if not keepSpeed then
+                    storedSpeed = 0
                 end
 
-                hud_print("BLJ LAUNCH! Speed: " .. math.floor(storedSpeed))
+                if enableSounds then
+                    play_sound(SOUND_MENU_CLICK_FILE_SELECT, m.marioObj.header.gfx.cameraToObject)
+                end
+
+                if storedSpeed < 0 then
+                    hud_print("Cliff Saved! (Banked Speed: " .. math.floor(storedSpeed) .. ")")
+                else
+                    hud_print("Frozen in mid-air!")
+                end
             else
-                hud_print("Unfrozen!")
+                -- Aim opposite the stick right before launching
+                local rawX = m.controller.stickX
+                local rawY = m.controller.stickY
+                if math.abs(rawX) > 0.1 or math.abs(rawY) > 0.1 then
+                    local stickAngle = atan2(rawY, rawX)
+                    m.faceAngle.y = m.area.camera.yaw + stickAngle
+                end
+
+                if storedSpeed < 0 then
+                    set_mario_action(m, ACT_LONG_JUMP, 0)
+                    m.forwardVel = storedSpeed
+                    m.vel.y = launchPop
+                    launching = true
+
+                    apply_particles(m, true)
+
+                    if enableSounds then
+                        play_sound(SOUND_GENERAL_CANNON_UP, m.marioObj.header.gfx.cameraToObject)
+                    end
+
+                    hud_print("BLJ LAUNCH! Speed: " .. math.floor(storedSpeed))
+                else
+                    hud_print("Unfrozen!")
+                end
             end
         end
     end
@@ -177,7 +186,7 @@ local function mario_update(m)
 
         if autoBLJ and (m.controller.buttonDown & Z_TRIG) ~= 0 and (m.controller.buttonDown & A_BUTTON) ~= 0 then
             if m.action == ACT_LONG_JUMP_LAND or m.action == ACT_CROUCHING or m.action == ACT_CROUCH_SLIDE then
-                set_mario_action(m, ACT_LONG_JUMP, 0)
+                set_mario_action(m, ACT_LONG_JOWNP, 0)
             end
         end
 
@@ -209,7 +218,6 @@ local function mario_update(m)
         if math.abs(m.forwardVel) > 40 then
             apply_particles(m, false)
 
-            -- Optional helicopter spin while flying at high speed
             if launchSpin then
                 m.faceAngle.y = m.faceAngle.y + 0x1500
             end
