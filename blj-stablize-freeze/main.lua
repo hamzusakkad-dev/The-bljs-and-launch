@@ -31,7 +31,7 @@ local cliffSaver = true
 local hyperMode = false
 local enableSounds = true
 local particleTheme = 1 -- 1 = Fire/Sparkles, 2 = Notes, 3 = Bubbles/Snow, 4 = Off
-local launchSpin = true -- Default to spinning!
+local launchSpin = true
 
 local themeNames = {
     "Fire & Sparkles",
@@ -212,11 +212,11 @@ local function mario_update(m)
 
                         hud_print("BLJ LAUNCH! Speed: " .. math.floor(storedSpeed))
                     else
-                        -- Cliff Pop with Spin enabled
-                        set_mario_action(m, ACT_JUMP, 0)
+                        -- Cliff Pop using Freefall so it respects the launchPop slider height
+                        set_mario_action(m, ACT_FREEFALL, 0)
                         m.forwardVel = 0
                         m.vel.y = launchPop
-                        launching = true -- Setting this to true allows the spin check below to run on unfreeze!
+                        launching = true
 
                         hud_print("Cliff Pop! (Speed Saved: " .. math.floor(storedSpeed) .. ")")
                     end
@@ -275,12 +275,13 @@ local function mario_update(m)
             m.faceAngle.y = m.faceAngle.y + 0x1500
         end
 
-        if not launchEnabled or math.abs(m.forwardVel) <= 40 then
-            if m.pos.y <= m.floorHeight + 5.0 then
-                launching = false
-            end
-        else
+        if launchEnabled and math.abs(m.forwardVel) > 40 then
             apply_particles(m, false)
+        end
+
+        -- Stop launching/spinning once Mario lands back on the floor
+        if m.pos.y <= m.floorHeight + 5.0 then
+            launching = false
         end
     end
 end
