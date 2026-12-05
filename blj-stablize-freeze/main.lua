@@ -1,5 +1,5 @@
 -- name: BLJ Freeze & Launch
--- description: Freezes Mario's X/Z position to jump in place, store BLJ speed, and save yourself from falls!\n\nDefault Toggle: L (Changeable in Mod Settings).\nPress D-Pad Down to clear banked speed.\n\nCredits: Created with coding help from Gemini.\n\nThe idea came from hamza.
+-- description: Freezes Mario's X/Z position to jump in place, store BLJ speed, and save yourself from falls!\n\nDefault Freeze Toggle: L (Changeable in Mod Settings).\nDefault Launch Mode Toggle: D-Pad Up.\nPress D-Pad Down to clear banked speed.\n\nCredits: Created with coding help from Gemini.\n\nThe idea came from hamza.
 -- category: utility
 
 local frozen = false
@@ -7,6 +7,7 @@ local freezeX = 0
 local freezeZ = 0
 local storedSpeed = 0
 local launching = false
+local launchEnabled = true -- Toggled on/off with the separate Launch Toggle button
 
 -- Mod Menu Settings
 local buttonOptions = {
@@ -14,7 +15,14 @@ local buttonOptions = {
     { name = "X Button",  btn = X_BUTTON },
     { name = "Y Button",  btn = Y_BUTTON }
 }
+local launchBtnOptions = {
+    { name = "D-Pad Up",   btn = U_JPAD },
+    { name = "D-Pad Left", btn = L_JPAD },
+    { name = "D-Pad Right",btn = R_JPAD },
+    { name = "R Trigger",  btn = R_TRIG }
+}
 local selectedBtnIndex = 1
+local selectedLaunchBtnIndex = 1
 local speedGain = 35
 local autoBLJ = false
 local launchPop = 30
@@ -36,6 +44,11 @@ local themeNames = {
 local function on_button_changed(index, value)
     selectedBtnIndex = value
     hud_print("Freeze Toggle: " .. buttonOptions[selectedBtnIndex].name)
+end
+
+local function on_launch_btn_changed(index, value)
+    selectedLaunchBtnIndex = value
+    hud_print("Launch Toggle Button: " .. launchBtnOptions[selectedLaunchBtnIndex].name)
 end
 
 local function on_speed_gain_changed(index, value)
@@ -82,7 +95,8 @@ local function on_spin_changed(index, value)
 end
 
 -- Register Mod Menu Options
-hook_mod_menu_slider("Toggle Button (1=L, 2=X, 3=Y)", selectedBtnIndex, 1, 3, on_button_changed)
+hook_mod_menu_slider("Freeze Button (1=L, 2=X, 3=Y)", selectedBtnIndex, 1, 3, on_button_changed)
+hook_mod_menu_slider("Launch Toggle (1=D-Up, 2=D-Left, 3=D-Right, 4=R)", selectedLaunchBtnIndex, 1, 4, on_launch_btn_changed)
 hook_mod_menu_slider("BLJ Speed Per Jump", speedGain, 10, 150, on_speed_gain_changed)
 hook_mod_menu_checkbox("Auto-BLJ (Hold A)", autoBLJ, on_auto_blj_changed)
 hook_mod_menu_slider("Launch Upward Pop", launchPop, 0, 100, on_launch_pop_changed)
@@ -122,6 +136,20 @@ local function mario_update(m)
     if m.playerIndex ~= 0 then return end
 
     local activeToggle = buttonOptions[selectedBtnIndex].btn
+    local activeLaunchToggle = launchBtnOptions[selectedLaunchBtnIndex].btn
+
+    -- Separate button to toggle Launching ON/OFF anytime
+    if (m.controller.buttonPressed & activeLaunchToggle) ~= 0 then
+        launchEnabled = not launchEnabled
+        if enableSounds then
+            play_sound(SOUND_MENU_CHANGE_SELECT, m.marioObj.header.gfx.cameraToObject)
+        end
+        if launchEnabled then
+            hud_print("Launch Mode: ON (Will blast off on unfreeze)")
+        else
+            hud_print("Launch Mode: OFF (Safe Hover / Cliff-Save only)")
+        end
+    end
 
     -- D-Pad Down manually clears stored speed anytime
     if (m.controller.buttonPressed & D_JPAD) ~= 0 and storedSpeed < 0 then
@@ -135,7 +163,6 @@ local function mario_update(m)
     -- Toggle Freeze / Launch
     if (m.controller.buttonPressed & activeToggle) ~= 0 then
         local onGround = (m.action & ACT_FLAG_STATIONARY) ~= 0 or m.pos.y <= m.floorHeight + 5.0
-        -- Can only freeze mid-air if Cliff Saver is ON, Keep Speed Bank is ON, and you actually have banked speed
         local canCliffSave = cliffSaver and keepSpeed and (storedSpeed < 0)
 
         if frozen or onGround or canCliffSave then
@@ -161,7 +188,7 @@ local function mario_update(m)
                     hud_print("Frozen!")
                 end
             else
-                -- Aim opposite the stick right before launching
+                -- Aim opposite the stick right before unfreezing
                 local rawX = m.controller.stickX
                 local rawY = m.controller.stickY
                 if math.abs(rawX) > 0.1 or math.abs(rawY) > 0.1 then
@@ -169,7 +196,8 @@ local function mario_update(m)
                     m.faceAngle.y = m.area.camera.yaw + stickAngle
                 end
 
-                if storedSpeed < 0 then
+                -- Only blast off if Launch Mode is ON and we have stored speed
+                if launchEnabled and storedSpeed < 0 then
                     set_mario_action(m, ACT_LONG_JUMP, 0)
                     m.forwardVel = storedSpeed
                     m.vel.y = launchPop
@@ -182,6 +210,8 @@ local function mario_update(m)
                     end
 
                     hud_print("BLJ LAUNCH! Speed: " .. math.floor(storedSpeed))
+                elseif not launchEnabled and storedSpeed < 0 then
+                    hud_print("Unfrozen (Launch OFF - Speed Saved: " .. math.floor(storedSpeed) .. ")")
                 else
                     hud_print("Unfrozen!")
                 end
