@@ -1,5 +1,5 @@
 -- name: BLJ Freeze & Launch
--- description: Freezes Mario's X/Z position so you can jump in place, store BLJ speed, and launch opposite the stick!\n\nDefault Toggle: L (Changeable to X or Y in Mod Settings).\n\nCredits: Created with coding help from Gemini. \n\n The idea came from hamza.
+-- description: Freezes Mario's X/Z position so you can jump in place, store BLJ speed, and launch opposite the stick!\n\nDefault Toggle: L (Changeable to X or Y in Mod Settings).\nPress D-Pad Down to clear banked speed.\n\nCredits: Created with coding help from Gemini.\n\nThe idea came from hamza.
 -- category: utility
 
 local frozen = false
@@ -18,11 +18,23 @@ local selectedBtnIndex = 1 -- 1 = L Trigger (Default), 2 = X Button, 3 = Y Butto
 local speedGain = 35
 local autoBLJ = false
 local launchPop = 30
-local enableParticles = true
+local keepSpeed = false
+local hyperMode = false
+local enableSounds = true
+local particleTheme = 1 -- 1 = Fire/Sparkles, 2 = Notes, 3 = Bubbles/Snow, 4 = Off
+local launchSpin = false
 
+local themeNames = {
+    "Fire & Sparkles",
+    "Music Notes",
+    "Snow & Bubbles",
+    "Off"
+}
+
+-- Mod Menu Callbacks
 local function on_button_changed(index, value)
     selectedBtnIndex = value
-    hud_print("Freeze Toggle set to: " .. buttonOptions[selectedBtnIndex].name)
+    hud_print("Freeze Toggle: " .. buttonOptions[selectedBtnIndex].name)
 end
 
 local function on_speed_gain_changed(index, value)
@@ -37,34 +49,100 @@ local function on_launch_pop_changed(index, value)
     launchPop = value
 end
 
-local function on_particles_changed(index, value)
-    enableParticles = value
+local function on_keep_speed_changed(index, value)
+    keepSpeed = value
 end
 
--- Register Mod Menu options
+local function on_hyper_mode_changed(index, value)
+    hyperMode = value
+end
+
+local function on_sounds_changed(index, value)
+    enableSounds = value
+end
+
+local function on_theme_changed(index, value)
+    particleTheme = value
+    hud_print("Particles: " .. themeNames[particleTheme])
+end
+
+local function on_spin_changed(index, value)
+    launchSpin = value
+end
+
+-- Register Mod Menu Options
 hook_mod_menu_slider("Toggle Button (1=L, 2=X, 3=Y)", selectedBtnIndex, 1, 3, on_button_changed)
 hook_mod_menu_slider("BLJ Speed Per Jump", speedGain, 10, 150, on_speed_gain_changed)
 hook_mod_menu_checkbox("Auto-BLJ (Hold A)", autoBLJ, on_auto_blj_changed)
 hook_mod_menu_slider("Launch Upward Pop", launchPop, 0, 100, on_launch_pop_changed)
-hook_mod_menu_checkbox("Boost Particles", enableParticles, on_particles_changed)
+hook_mod_menu_checkbox("Keep Speed Bank (D-Down Resets)", keepSpeed, on_keep_speed_changed)
+hook_mod_menu_checkbox("Hyper-Speed Mode (5x)", hyperMode, on_hyper_mode_changed)
+hook_mod_menu_checkbox("Sound Effects", enableSounds, on_sounds_changed)
+hook_mod_menu_slider("Particle Theme (1-4)", particleTheme, 1, 4, on_theme_changed)
+hook_mod_menu_checkbox("Launch Helicopter Spin", launchSpin, on_spin_changed)
+
+-- Helper to apply chosen particle style
+local function apply_particles(m, isBurst)
+    if particleTheme == 4 then return end
+
+    if particleTheme == 1 then
+        if isBurst then
+            m.particleFlags = m.particleFlags | PARTICLE_MIST_CIRCLE | PARTICLE_FIRE | PARTICLE_SPARKLES
+        else
+            m.particleFlags = m.particleFlags | PARTICLE_SPARKLES | PARTICLE_DUST
+        end
+    elseif particleTheme == 2 then
+        if isBurst then
+            m.particleFlags = m.particleFlags | PARTICLE_MIST_CIRCLE | PARTICLE_NOTE | PARTICLE_SPARKLES
+        else
+            m.particleFlags = m.particleFlags | PARTICLE_NOTE
+        end
+    elseif particleTheme == 3 then
+        if isBurst then
+            m.particleFlags = m.particleFlags | PARTICLE_MIST_CIRCLE | PARTICLE_SNOW | PARTICLE_BUBBLE
+        else
+            m.particleFlags = m.particleFlags | PARTICLE_SNOW | PARTICLE_BUBBLE
+        end
+    end
+end
 
 local function mario_update(m)
-    -- Only affect the local player
     if m.playerIndex ~= 0 then return end
 
     local activeToggle = buttonOptions[selectedBtnIndex].btn
 
-    -- Toggle freeze state when pressing the selected button (L, X, or Y)
+    -- D-Pad Down manually clears stored speed anytime
+    if (m.controller.buttonPressed & D_JPAD) ~= 0 and storedSpeed < 0 then
+        storedSpeed = 0
+        if enableSounds then
+            play_sound(SOUND_MENU_CAMERA_BUZZ, m.marioObj.header.gfx.cameraToObject)
+        end
+        hud_print("Speed Bank Cleared!")
+    end
+
+    -- Toggle Freeze / Launch
     if (m.controller.buttonPressed & activeToggle) ~= 0 then
         frozen = not frozen
         if frozen then
             freezeX = m.pos.x
             freezeZ = m.pos.z
-            storedSpeed = 0
             launching = false
-            hud_print("Frozen (" .. buttonOptions[selectedBtnIndex].name .. "): Jump (Z+A) to store BLJ speed!")
+
+            if not keepSpeed then
+                storedSpeed = 0
+            end
+
+            if enableSounds then
+                play_sound(SOUND_MENU_CLICK_FILE_SELECT, m.marioObj.header.gfx.cameraToObject)
+            end
+
+            if storedSpeed < 0 then
+                hud_print("Frozen (Banked Speed: " .. math.floor(storedSpeed) .. ")")
+            else
+                hud_print("Frozen (" .. buttonOptions[selectedBtnIndex].name .. "): Jump (Z+A) to charge!")
+            end
         else
-            -- Calculate launch direction from stick right as you unfreeze
+            -- Aim opposite the stick right before launching
             local rawX = m.controller.stickX
             local rawY = m.controller.stickY
             if math.abs(rawX) > 0.1 or math.abs(rawY) > 0.1 then
@@ -72,16 +150,16 @@ local function mario_update(m)
                 m.faceAngle.y = m.area.camera.yaw + stickAngle
             end
 
-            -- Release all stored negative BLJ speed at once
             if storedSpeed < 0 then
                 set_mario_action(m, ACT_LONG_JUMP, 0)
                 m.forwardVel = storedSpeed
                 m.vel.y = launchPop
                 launching = true
 
-                -- Initial launch burst particles
-                if enableParticles then
-                    m.particleFlags = m.particleFlags | PARTICLE_MIST_CIRCLE | PARTICLE_FIRE | PARTICLE_SPARKLES
+                apply_particles(m, true)
+
+                if enableSounds then
+                    play_sound(SOUND_GENERAL_CANNON_UP, m.marioObj.header.gfx.cameraToObject)
                 end
 
                 hud_print("BLJ LAUNCH! Speed: " .. math.floor(storedSpeed))
@@ -92,7 +170,6 @@ local function mario_update(m)
     end
 
     if frozen then
-        -- Lock X and Z coordinates, allow vertical jump arc
         m.pos.x = freezeX
         m.pos.z = freezeZ
         m.vel.x = 0
@@ -105,18 +182,19 @@ local function mario_update(m)
         end
 
         if m.action == ACT_LONG_JUMP and m.actionTimer == 0 then
-            storedSpeed = storedSpeed - speedGain
+            local gain = hyperMode and (speedGain * 5) or speedGain
+            storedSpeed = storedSpeed - gain
             hud_print("Stored BLJ Speed: " .. math.floor(storedSpeed))
 
-            -- Burst of sparkles each time you stack more speed
-            if enableParticles then
-                m.particleFlags = m.particleFlags | PARTICLE_SPARKLES | PARTICLE_DUST
+            apply_particles(m, false)
+
+            if enableSounds then
+                play_sound(SOUND_GENERAL_COIN, m.marioObj.header.gfx.cameraToObject)
             end
         end
 
-        -- Subtle continuous charge sparkles once you have speed stored
-        if enableParticles and storedSpeed < 0 then
-            m.particleFlags = m.particleFlags | PARTICLE_SPARKLES
+        if storedSpeed < 0 then
+            apply_particles(m, false)
         end
 
         local rawX = m.controller.stickX
@@ -128,10 +206,12 @@ local function mario_update(m)
 
         m.forwardVel = 0
     elseif launching then
-        -- Leave a boost trail while flying at high backward speed
         if math.abs(m.forwardVel) > 40 then
-            if enableParticles then
-                m.particleFlags = m.particleFlags | PARTICLE_DUST | PARTICLE_SPARKLES
+            apply_particles(m, false)
+
+            -- Optional helicopter spin while flying at high speed
+            if launchSpin then
+                m.faceAngle.y = m.faceAngle.y + 0x1500
             end
         else
             launching = false
