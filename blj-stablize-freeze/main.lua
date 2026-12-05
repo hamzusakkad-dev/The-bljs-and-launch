@@ -18,12 +18,12 @@ local selectedBtnIndex = 1
 local speedGain = 35
 local autoBLJ = false
 local launchPop = 30
-local keepSpeed = true -- Default to keeping speed bank for cliff-saves!
+local keepSpeed = true 
+local cliffSaver = true
 local hyperMode = false
 local enableSounds = true
 local particleTheme = 1 -- 1 = Fire/Sparkles, 2 = Notes, 3 = Bubbles/Snow, 4 = Off
 local launchSpin = false
-local hoverSave = true -- Allows mid-air freeze to save you from falls
 
 local themeNames = {
     "Fire & Sparkles",
@@ -52,6 +52,16 @@ end
 
 local function on_keep_speed_changed(index, value)
     keepSpeed = value
+    if not keepSpeed and cliffSaver then
+        hud_print("Note: Cliff Saver requires Keep Speed Bank ON!")
+    end
+end
+
+local function on_cliff_saver_changed(index, value)
+    cliffSaver = value
+    if cliffSaver and not keepSpeed then
+        hud_print("Turn on Keep Speed Bank to use Cliff Saver!")
+    end
 end
 
 local function on_hyper_mode_changed(index, value)
@@ -71,17 +81,13 @@ local function on_spin_changed(index, value)
     launchSpin = value
 end
 
-local function on_hover_save_changed(index, value)
-    hoverSave = value
-end
-
 -- Register Mod Menu Options
 hook_mod_menu_slider("Toggle Button (1=L, 2=X, 3=Y)", selectedBtnIndex, 1, 3, on_button_changed)
 hook_mod_menu_slider("BLJ Speed Per Jump", speedGain, 10, 150, on_speed_gain_changed)
 hook_mod_menu_checkbox("Auto-BLJ (Hold A)", autoBLJ, on_auto_blj_changed)
 hook_mod_menu_slider("Launch Upward Pop", launchPop, 0, 100, on_launch_pop_changed)
 hook_mod_menu_checkbox("Keep Speed Bank", keepSpeed, on_keep_speed_changed)
-hook_mod_menu_checkbox("Cliff Saver / Mid-Air Freeze", hoverSave, on_hover_save_changed)
+hook_mod_menu_checkbox("Cliff Saver (Needs Speed Bank)", cliffSaver, on_cliff_saver_changed)
 hook_mod_menu_checkbox("Hyper-Speed Mode (5x)", hyperMode, on_hyper_mode_changed)
 hook_mod_menu_checkbox("Sound Effects", enableSounds, on_sounds_changed)
 hook_mod_menu_slider("Particle Theme (1-4)", particleTheme, 1, 4, on_theme_changed)
@@ -128,8 +134,11 @@ local function mario_update(m)
 
     -- Toggle Freeze / Launch
     if (m.controller.buttonPressed & activeToggle) ~= 0 then
-        -- If Cliff Saver is enabled, allow freezing even while airborne
-        if hoverSave or (m.action & ACT_FLAG_STATIONARY) ~= 0 or m.pos.y <= m.floorHeight + 5.0 then
+        local onGround = (m.action & ACT_FLAG_STATIONARY) ~= 0 or m.pos.y <= m.floorHeight + 5.0
+        -- Can only freeze mid-air if Cliff Saver is ON, Keep Speed Bank is ON, and you actually have banked speed
+        local canCliffSave = cliffSaver and keepSpeed and (storedSpeed < 0)
+
+        if frozen or onGround or canCliffSave then
             frozen = not frozen
             if frozen then
                 freezeX = m.pos.x
@@ -144,10 +153,12 @@ local function mario_update(m)
                     play_sound(SOUND_MENU_CLICK_FILE_SELECT, m.marioObj.header.gfx.cameraToObject)
                 end
 
-                if storedSpeed < 0 then
+                if not onGround and canCliffSave then
                     hud_print("Cliff Saved! (Banked Speed: " .. math.floor(storedSpeed) .. ")")
+                elseif storedSpeed < 0 then
+                    hud_print("Frozen (Banked Speed: " .. math.floor(storedSpeed) .. ")")
                 else
-                    hud_print("Frozen in mid-air!")
+                    hud_print("Frozen!")
                 end
             else
                 -- Aim opposite the stick right before launching
@@ -175,6 +186,12 @@ local function mario_update(m)
                     hud_print("Unfrozen!")
                 end
             end
+        elseif not onGround and cliffSaver then
+            if not keepSpeed then
+                hud_print("Cliff Saver disabled: Keep Speed Bank is OFF!")
+            else
+                hud_print("No banked speed for Cliff Saver!")
+            end
         end
     end
 
@@ -186,7 +203,7 @@ local function mario_update(m)
 
         if autoBLJ and (m.controller.buttonDown & Z_TRIG) ~= 0 and (m.controller.buttonDown & A_BUTTON) ~= 0 then
             if m.action == ACT_LONG_JUMP_LAND or m.action == ACT_CROUCHING or m.action == ACT_CROUCH_SLIDE then
-                set_mario_action(m, ACT_LONG_JOWNP, 0)
+                set_mario_action(m, ACT_LONG_JUMP, 0)
             end
         end
 
