@@ -31,7 +31,7 @@ local cliffSaver = true
 local hyperMode = false
 local enableSounds = true
 local particleTheme = 1 -- 1 = Fire/Sparkles, 2 = Notes, 3 = Bubbles/Snow, 4 = Off
-local launchSpin = false
+local launchSpin = true -- Default to spinning!
 
 local themeNames = {
     "Fire & Sparkles",
@@ -99,13 +99,13 @@ hook_mod_menu_slider("Freeze Button (1=L, 2=X, 3=Y)", selectedBtnIndex, 1, 3, on
 hook_mod_menu_slider("Launch Toggle (1=D-Up, 2=D-Left, 3=D-Right, 4=R)", selectedLaunchBtnIndex, 1, 4, on_launch_btn_changed)
 hook_mod_menu_slider("BLJ Speed Per Jump", speedGain, 10, 150, on_speed_gain_changed)
 hook_mod_menu_checkbox("Auto-BLJ (Hold A)", autoBLJ, on_auto_blj_changed)
-hook_mod_menu_slider("Launch Upward Pop", launchPop, 0, 100, on_launch_pop_changed)
+hook_mod_menu_slider("Launch / Cliff Pop Upward", launchPop, 0, 100, on_launch_pop_changed)
 hook_mod_menu_checkbox("Keep Speed Bank", keepSpeed, on_keep_speed_changed)
 hook_mod_menu_checkbox("Cliff Saver (Needs Speed Bank)", cliffSaver, on_cliff_saver_changed)
 hook_mod_menu_checkbox("Hyper-Speed Mode (5x)", hyperMode, on_hyper_mode_changed)
 hook_mod_menu_checkbox("Sound Effects", enableSounds, on_sounds_changed)
 hook_mod_menu_slider("Particle Theme (1-4)", particleTheme, 1, 4, on_theme_changed)
-hook_mod_menu_checkbox("Launch Helicopter Spin", launchSpin, on_spin_changed)
+hook_mod_menu_checkbox("Helicopter Spin (Launch & Cliff Pop)", launchSpin, on_spin_changed)
 
 -- Helper to apply chosen particle style
 local function apply_particles(m, isBurst)
@@ -145,9 +145,9 @@ local function mario_update(m)
             play_sound(SOUND_MENU_CHANGE_SELECT, m.marioObj.header.gfx.cameraToObject)
         end
         if launchEnabled then
-            hud_print("Launch Mode: ON (Will blast off on unfreeze)")
+            hud_print("Launch Mode: ON (Full BLJ Blast + Effects)")
         else
-            hud_print("Launch Mode: OFF (Safe Hover / Cliff-Save only)")
+            hud_print("Launch Mode: OFF (Safe Cliff Pop + Spin)")
         end
     end
 
@@ -196,22 +196,30 @@ local function mario_update(m)
                     m.faceAngle.y = m.area.camera.yaw + stickAngle
                 end
 
-                -- Only blast off if Launch Mode is ON and we have stored speed
-                if launchEnabled and storedSpeed < 0 then
-                    set_mario_action(m, ACT_LONG_JUMP, 0)
-                    m.forwardVel = storedSpeed
-                    m.vel.y = launchPop
-                    launching = true
+                if storedSpeed < 0 then
+                    if launchEnabled then
+                        -- Full BLJ Launch
+                        set_mario_action(m, ACT_LONG_JUMP, 0)
+                        m.forwardVel = storedSpeed
+                        m.vel.y = launchPop
+                        launching = true
 
-                    apply_particles(m, true)
+                        apply_particles(m, true)
 
-                    if enableSounds then
-                        play_sound(SOUND_GENERAL_CANNON_UP, m.marioObj.header.gfx.cameraToObject)
+                        if enableSounds then
+                            play_sound(SOUND_GENERAL_CANNON_UP, m.marioObj.header.gfx.cameraToObject)
+                        end
+
+                        hud_print("BLJ LAUNCH! Speed: " .. math.floor(storedSpeed))
+                    else
+                        -- Cliff Pop with Spin enabled
+                        set_mario_action(m, ACT_JUMP, 0)
+                        m.forwardVel = 0
+                        m.vel.y = launchPop
+                        launching = true -- Setting this to true allows the spin check below to run on unfreeze!
+
+                        hud_print("Cliff Pop! (Speed Saved: " .. math.floor(storedSpeed) .. ")")
                     end
-
-                    hud_print("BLJ LAUNCH! Speed: " .. math.floor(storedSpeed))
-                elseif not launchEnabled and storedSpeed < 0 then
-                    hud_print("Unfrozen (Launch OFF - Speed Saved: " .. math.floor(storedSpeed) .. ")")
                 else
                     hud_print("Unfrozen!")
                 end
@@ -262,14 +270,17 @@ local function mario_update(m)
 
         m.forwardVel = 0
     elseif launching then
-        if math.abs(m.forwardVel) > 40 then
-            apply_particles(m, false)
+        -- Apply helicopter spin whenever launching/popping if the toggle is on
+        if launchSpin then
+            m.faceAngle.y = m.faceAngle.y + 0x1500
+        end
 
-            if launchSpin then
-                m.faceAngle.y = m.faceAngle.y + 0x1500
+        if not launchEnabled or math.abs(m.forwardVel) <= 40 then
+            if m.pos.y <= m.floorHeight + 5.0 then
+                launching = false
             end
         else
-            launching = false
+            apply_particles(m, false)
         end
     end
 end
